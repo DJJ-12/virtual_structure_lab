@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "virtual-structure-lab"
+version = "0.1.0"
+description = "Experiments for repeatable virtual local geometric structure vectors"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.23",
+  "scipy>=1.9",
+  "open3d>=0.17",
+  "matplotlib>=3.6",
+  "tqdm>=4.64",
+]
+
+[project.optional-dependencies]
+rerun = ["rerun-sdk>=0.16"]
+test = ["pytest>=7"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+

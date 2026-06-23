@@ -1,0 +1,7 @@
+numpy>=1.23
+scipy>=1.9
+open3d>=0.17
+matplotlib>=3.6
+tqdm>=4.64
+# Optional timeline viewer: pip install rerun-sdk
+
