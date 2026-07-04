@@ -204,6 +204,66 @@ pytest
 
 当前包含 ring4 平面结构、置信度防抵消、结构张量归一化、张量重复性和连续结构场查询等测试。
 
+## 解析雅可比与 Hessian 退化分析
+
+连续子地图场现在同时提供 `G_M(x)` 与空间梯度：
+
+```python
+ok, Gm, sm, Jm, info = field.query_with_gradient(x)
+```
+
+位姿采用左扰动 `T = Exp(xi^) @ T_init`。每个有效 source 张量产生六维残差：
+
+```text
+r_i = sqrt(s_i s_M) vec_sym(R G_i R^T - G_M(R p_i + t))
+```
+
+优化器使用解析雅可比，不使用 scipy 数值差分。无效查询对应零行，不加入 Hessian 约束；固定 support penalty 也不会进入 Hessian。最终对真实结构残差的 `H=J^T J` 输出完整、平移块和旋转块特征值。
+
+```bash
+python scripts/run_structure_field_registration.py \
+  --bag /home/mt/dataset/20260329 \
+  --topic /cx/cloud --imu_topic /imu_data \
+  --idx0 0 --idx1 10 \
+  --n_scan 0 --horizon_scan 1800 \
+  --initial_mode imu --imu_use_translation \
+  --imu_gravity_mode auto_mean --imu_zero_z_translation \
+  --field_radius 0.8 --field_sigma 0.35 \
+  --max_residual_points 8000 --max_nfev 50 \
+  --results_dir results_cx_structure_registration
+```
+
+IMU 在这里仅生成 `T_init`，不会产生优化残差。终端和 `structure_registration_metrics.json` 会输出 Hessian 特征值、数值秩、条件数和退化标志。
+
+## Scan-to-submap
+
+`run_scan_to_submap_structure_field.py` 维护滑动结构 keyframe submap。每帧依次执行 ring4、结构感知降采样、初值预测、纯结构张量场优化、Hessian 分析和可选 keyframe 插入：
+
+```bash
+python scripts/run_scan_to_submap_structure_field.py \
+  --bag /home/mt/dataset/20260329 \
+  --topic /cx/cloud --imu_topic /imu_data \
+  --start_idx 0 --end_idx 200 --stride 1 \
+  --n_scan 0 --horizon_scan 1800 --voxel 0.15 \
+  --initial_mode imu --imu_use_translation \
+  --imu_gravity_mode auto_mean --imu_zero_z_translation \
+  --submap_keyframes 10 --keyframe_stride 1 \
+  --field_radius 0.8 --field_sigma 0.35 \
+  --max_residual_points 8000 --max_nfev 30 \
+  --results_dir results_scan_to_submap
+```
+
+输出：
+
+```text
+trajectory_tum.txt
+trajectory_matrix.txt
+frame_metrics.jsonl
+submap_debug.npz
+```
+
+`frame_metrics.jsonl` 中每帧都记录有效残差点、无效查询比例、优化前后代价以及 Hessian 全量/平移/旋转特征值。平移块接近零表示结构场空间梯度不足；旋转块接近零表示张量方向分布单一。
+
 ## 针对你的 `20260329` ROS2 bag 的推荐运行方式
 
 该 bag 的信息为：
@@ -316,3 +376,38 @@ python scripts/run_structure_field_registration.py \
 ```
 
 其中 `T_lidar_imu` 表示把 IMU 坐标系下向量变换到 LiDAR 坐标系下的外参。
+
+## CX bag: ring4 + IMU preintegration initialization
+
+This package is a Python offline experiment tool, not a ROS2 node. It reads ROS2 bags directly with `rosbag2_py`.
+
+For the provided `20260329` bag, the default example scripts use:
+
+- LiDAR topic: `/cx/cloud`
+- IMU topic: `/imu_data`
+- LiDAR frame: `laser_link`
+- IMU frame: `imu_link`
+- Point fields: `x, y, z, intensity, ring, time`
+
+The repeatability and pure structure-field registration examples now enable IMU translation initialization by default:
+
+```bash
+bash scripts/run_cx_repeatability_example.sh /home/mt/dataset/20260329
+bash scripts/run_cx_structure_registration_example.sh /home/mt/dataset/20260329
+```
+
+To test wider frame gaps:
+
+```bash
+IDX0=0 IDX1=10 bash scripts/run_cx_repeatability_example.sh /home/mt/dataset/20260329
+IDX0=0 IDX1=20 bash scripts/run_cx_repeatability_example.sh /home/mt/dataset/20260329
+
+IMU_INITIAL_VELOCITY=0.5,0,0 IDX0=0 IDX1=10 bash scripts/run_cx_structure_registration_example.sh /home/mt/dataset/20260329```
+
+The IMU relative pose is used only to align frames or initialize optimization; it is not used as an optimization residual. The structure-field optimizer still uses only the tensor residual:
+
+```text
+vec_sym(R G_i R^T - G_M(R p_i + t))
+```
+
+Important: acceleration-only translation requires a correct initial velocity, bias, gravity, and extrinsic calibration. For large gaps or constant-velocity motion, IMU acceleration alone cannot infer translation if the initial velocity is unknown. The option `--imu_initial_velocity vx,vy,vz` is provided for experiments where an external velocity estimate is available. The propagated covariance is saved in the JSON metrics as `imu_pose_covariance`.

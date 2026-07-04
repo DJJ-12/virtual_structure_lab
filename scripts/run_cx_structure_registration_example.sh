@@ -16,6 +16,7 @@ python scripts/run_structure_field_registration.py \
   --ring4_min_confidence 0.05 \
   --initial_mode imu \
   --imu_rotation_source auto \
+  --imu_use_translation \
   --field_radius 0.8 \
   --field_sigma 0.35 \
   --lambda_support 0.05 \

@@ -14,9 +14,11 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from vsf_lab.discriminability import compute_tensor_discriminability  # noqa: E402
 from vsf_lab.experiment_utils import (  # noqa: E402
+    add_imu_preintegration_arguments,
     align_frame_pair,
     load_imu_lidar_extrinsic,
     load_matrix,
+    make_imu_preintegration_options,
     print_frame_statistics,
 )
 from vsf_lab.imu_reader import read_imu_samples_from_bag  # noqa: E402
@@ -66,7 +68,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--imu_rotation_source", choices=("orientation", "gyro", "auto"), default="auto"
     )
-    parser.add_argument("--imu_use_translation", action="store_true")
+    parser.add_argument("--imu_use_translation", action="store_true", help="use ESKF-style IMU preintegration translation in the alignment transform")
+    add_imu_preintegration_arguments(parser)
     parser.add_argument("--icp_voxel", type=float, default=0.3)
     parser.add_argument("--icp_max_distance", type=float, default=1.0)
     parser.add_argument("--match_radius", type=float, default=0.5)
@@ -158,6 +161,7 @@ def main() -> int:
         imu_rotation_source=args.imu_rotation_source,
         T_lidar_imu=extrinsic,
         imu_use_translation=args.imu_use_translation,
+        imu_preintegration_options=make_imu_preintegration_options(args) if args.imu_use_translation else None,
         matrix=matrix,
         icp_voxel_size=args.icp_voxel,
         icp_max_correspondence_distance=args.icp_max_distance,
@@ -172,6 +176,13 @@ def main() -> int:
             f"{alignment.imu_delta_roll_deg:.4f} deg"
         )
         print(f"[IMU] use translation={str(args.imu_use_translation).lower()}")
+        print(
+            "[IMU] relative translation="
+            f"({alignment.imu_delta_tx:.4f}, {alignment.imu_delta_ty:.4f}, {alignment.imu_delta_tz:.4f}) m, "
+            f"norm={alignment.imu_delta_translation_norm:.4f} m"
+        )
+        if alignment.imu_pose_covariance is not None:
+            print("[IMU] pose covariance diag=" + np.array2string(np.diag(alignment.imu_pose_covariance), precision=3))
     if args.align in {"icp", "imu_icp"}:
         init_name = "imu" if args.align == "imu_icp" else "identity"
         print(
@@ -219,6 +230,13 @@ def main() -> int:
             "imu_delta_roll_deg": alignment.imu_delta_roll_deg,
             "imu_delta_pitch_deg": alignment.imu_delta_pitch_deg,
             "imu_delta_yaw_deg": alignment.imu_delta_yaw_deg,
+            "imu_delta_tx": alignment.imu_delta_tx,
+            "imu_delta_ty": alignment.imu_delta_ty,
+            "imu_delta_tz": alignment.imu_delta_tz,
+            "imu_delta_translation_norm": alignment.imu_delta_translation_norm,
+            "imu_delta_time": alignment.imu_delta_time,
+            "imu_use_translation": bool(args.imu_use_translation),
+            "imu_pose_covariance": alignment.imu_pose_covariance.tolist() if alignment.imu_pose_covariance is not None else None,
             "icp_fitness": alignment.icp_fitness,
             "icp_rmse": alignment.icp_rmse,
             "T_10": alignment.transform.tolist(),

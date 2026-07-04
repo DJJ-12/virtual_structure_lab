@@ -17,6 +17,7 @@ python scripts/run_two_frame.py \
   --ring4_min_confidence 0.05 \
   --align imu \
   --imu_rotation_source auto \
+  --imu_use_translation \
   --match_radius 0.5 \
   --compute_discriminability \
   --results_dir results_cx_repeatability
